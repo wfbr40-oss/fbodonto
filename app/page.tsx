@@ -56,6 +56,7 @@ import {
   ExternalLink,
   Check,
   ArrowLeft,
+  RefreshCw,
 } from 'lucide-react';
 
 type AbaPrincipal = 'novo' | 'qrcode' | 'config';
@@ -105,6 +106,25 @@ const LABEL_CARGO: Record<CargoUsuario, string> = {
   usuario: 'Usuário',
   cliente: 'Cliente',
 };
+
+const INTERVALO_ATUALIZACAO_AUTO_MS = 5 * 60 * 1000;
+
+function lotesIguais(a: Lote[], b: Lote[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].codigo !== b[i].codigo ||
+      (a[i].item || '') !== (b[i].item || '') ||
+      a[i].esterilizacao !== b[i].esterilizacao ||
+      a[i].validade !== b[i].validade ||
+      a[i].responsavel !== b[i].responsavel ||
+      (a[i].criado_em || '') !== (b[i].criado_em || '')
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export default function CadastroPage() {
   const [autenticado, setAutenticado] = useState<boolean>(false);
@@ -170,6 +190,8 @@ export default function CadastroPage() {
 
   const [historico, setHistorico] = useState<Lote[]>([]);
   const [carregandoHistorico, setCarregandoHistorico] = useState<boolean>(false);
+  const [pullRefreshY, setPullRefreshY] = useState<number>(0);
+  const [atualizandoHistoricoPuxar, setAtualizandoHistoricoPuxar] = useState<boolean>(false);
 
   const [loteCriado, setLoteCriado] = useState<Lote | null>(null);
   const [popupImpressaoAberto, setPopupImpressaoAberto] = useState<boolean>(false);
@@ -202,6 +224,10 @@ export default function CadastroPage() {
 
   const { mostrarPopup } = useToast();
   const autenticadoRef = useRef(false);
+  const historicoCarregadoRef = useRef(false);
+  const ultimaSincronizacaoRef = useRef<number>(0);
+  const pullRefreshYRef = useRef<number>(0);
+  const atualizandoHistoricoRef = useRef<boolean>(false);
   const instrucoesMostradasRef = useRef(false);
   const avisoLocalMostradoRef = useRef(false);
   const avisoSetupMostradoRef = useRef(false);
@@ -229,21 +255,48 @@ export default function CadastroPage() {
     ? turnoCalculado.codigo
     : proximoCodigo(pref, ultimo) || `${pref}01`;
 
-  const carregarDadosHistorico = useCallback(async () => {
-    setCarregandoHistorico(true);
-    const rec = await listarRecentes();
-    setHistorico(rec);
-    setCarregandoHistorico(false);
+  const carregarDadosHistorico = useCallback(async (opcoes?: { silencioso?: boolean }) => {
+    const mostrarSkeleton = !opcoes?.silencioso && !historicoCarregadoRef.current;
+    if (mostrarSkeleton) {
+      setCarregandoHistorico(true);
+    }
+    try {
+      const rec = await listarRecentes();
+      ultimaSincronizacaoRef.current = Date.now();
+      historicoCarregadoRef.current = true;
+      setHistorico((prev) => (lotesIguais(prev, rec) ? prev : rec));
+    } finally {
+      if (mostrarSkeleton) {
+        setCarregandoHistorico(false);
+      }
+    }
   }, []);
+
+  const atualizarHistoricoPorPuxar = useCallback(async () => {
+    if (atualizandoHistoricoRef.current || !autenticadoRef.current) return;
+    atualizandoHistoricoRef.current = true;
+    setAtualizandoHistoricoPuxar(true);
+    try {
+      await Promise.all([
+        carregarDadosHistorico({ silencioso: true }),
+        new Promise<void>((resolve) => setTimeout(resolve, 250)),
+      ]);
+    } finally {
+      atualizandoHistoricoRef.current = false;
+      setAtualizandoHistoricoPuxar(false);
+    }
+  }, [carregarDadosHistorico]);
 
   const carregarUsuarios = useCallback(async () => {
     const { usuarios, storageMode } = await listarUsuarios();
-    setUsuariosLista(usuarios);
-    setUserStorageMode(storageMode);
+    setUsuariosLista((prev) =>
+      JSON.stringify(prev) === JSON.stringify(usuarios) ? prev : usuarios
+    );
+    setUserStorageMode((prev) => (prev === storageMode ? prev : storageMode));
   }, []);
 
   const sincronizarSessao = useCallback(
-    async (silencioso = false) => {
+    async (silencioso = false, opcoes?: { atualizarDados?: boolean }) => {
       const estavaAutenticado = autenticadoRef.current;
       const {
         autenticado: ok,
@@ -254,14 +307,17 @@ export default function CadastroPage() {
         storageMode,
       } = await obterSessaoUsuario();
 
-      autenticadoRef.current = ok;
-      setAutenticado(ok);
-      setAdminConfigured(configured);
-      setUserStorageMode(storageMode);
-      setUsuarioConectado(nome || '');
-      setUsuarioLoginAtual(usuarioLogin || '');
+      const nomeFinal = nome || '';
+      const loginFinal = usuarioLogin || '';
       const cargoAtual: CargoUsuario = role || 'usuario';
-      setCargoUsuario(cargoAtual);
+
+      autenticadoRef.current = ok;
+      setAutenticado((prev) => (prev === ok ? prev : ok));
+      setAdminConfigured((prev) => (prev === configured ? prev : configured));
+      setUserStorageMode((prev) => (prev === storageMode ? prev : storageMode));
+      setUsuarioConectado((prev) => (prev === nomeFinal ? prev : nomeFinal));
+      setUsuarioLoginAtual((prev) => (prev === loginFinal ? prev : loginFinal));
+      setCargoUsuario((prev) => (prev === cargoAtual ? prev : cargoAtual));
 
       if (ok && usuarioLogin) {
         setModoClienteVisitante(false);
@@ -270,6 +326,8 @@ export default function CadastroPage() {
           localStorage.setItem('fbodonto_ultimo_usuario', usuarioLogin);
         } catch {}
       } else if (!ok && estavaAutenticado) {
+        historicoCarregadoRef.current = false;
+        setHistorico([]);
         setLoteModal(null);
         setPopupImpressaoAberto(false);
         setLoteCriado(null);
@@ -287,14 +345,15 @@ export default function CadastroPage() {
         setCarregandoAuth(false);
       }
 
-      if (ok) {
+      if (ok && opcoes?.atualizarDados !== false) {
+        ultimaSincronizacaoRef.current = Date.now();
         if (cargoAtual !== 'cliente') {
-          carregarDadosHistorico();
+          void carregarDadosHistorico({ silencioso: true });
         }
         if (cargoAtual === 'administrador') {
-          carregarUsuarios();
+          void carregarUsuarios();
         } else {
-          setUsuariosLista([]);
+          setUsuariosLista((prev) => (prev.length === 0 ? prev : []));
           setSubAbaConfig('geral');
         }
       }
@@ -345,9 +404,13 @@ export default function CadastroPage() {
         }
 
         if (sessao.autenticado) {
+          ultimaSincronizacaoRef.current = Date.now();
           if (cargoAtual !== 'cliente') {
             void listarRecentes().then((rec) => {
-              if (ativo) setHistorico(rec);
+              if (!ativo) return;
+              historicoCarregadoRef.current = true;
+              ultimaSincronizacaoRef.current = Date.now();
+              setHistorico((prev) => (lotesIguais(prev, rec) ? prev : rec));
             });
           }
           if (cargoAtual === 'administrador') {
@@ -373,21 +436,25 @@ export default function CadastroPage() {
 
   useEffect(() => {
     const aoRetornarAoApp = () => {
-      if (document.visibilityState === 'visible') {
-        void sincronizarSessao(true);
-      }
+      if (!autenticadoRef.current || document.visibilityState !== 'visible') return;
+      const passouIntervalo =
+        Date.now() - ultimaSincronizacaoRef.current >= INTERVALO_ATUALIZACAO_AUTO_MS;
+      void sincronizarSessao(true, { atualizarDados: passouIntervalo });
     };
     const aoReexibirPagina = () => {
-      void sincronizarSessao(true);
+      if (!autenticadoRef.current) return;
+      const passouIntervalo =
+        Date.now() - ultimaSincronizacaoRef.current >= INTERVALO_ATUALIZACAO_AUTO_MS;
+      void sincronizarSessao(true, { atualizarDados: passouIntervalo });
     };
     document.addEventListener('visibilitychange', aoRetornarAoApp);
     window.addEventListener('pageshow', aoReexibirPagina);
 
     const intervalId = setInterval(() => {
       if (autenticadoRef.current && document.visibilityState === 'visible') {
-        void sincronizarSessao(true);
+        void sincronizarSessao(true, { atualizarDados: true });
       }
-    }, 20000);
+    }, INTERVALO_ATUALIZACAO_AUTO_MS);
 
     return () => {
       document.removeEventListener('visibilitychange', aoRetornarAoApp);
@@ -587,6 +654,8 @@ export default function CadastroPage() {
     fecharMenuAposTransicaoRef.current = false;
     await logout();
     autenticadoRef.current = false;
+    historicoCarregadoRef.current = false;
+    setHistorico([]);
     setAutenticado(false);
     setUsuarioConectado('');
     setUsuarioLoginAtual('');
@@ -784,6 +853,27 @@ export default function CadastroPage() {
       if (dragSubLoteX !== 0) setDragSubLoteX(0);
       if (dragSubConfigX !== 0) setDragSubConfigX(0);
 
+      const noTopoInicial = inicio.scrollY <= 4 && window.scrollY <= 4;
+      const ehAbaHistorico = abaAtiva === 'novo' && subAbaLote === 'historico';
+
+      if (
+        ehAbaHistorico &&
+        deltaY > 0 &&
+        noTopoInicial &&
+        !podeRolarVerticalmente(e.target as HTMLElement | null, deltaY, e.currentTarget)
+      ) {
+        const puxar = Math.min(72, deltaY * 0.45);
+        pullRefreshYRef.current = puxar;
+        setPullRefreshY(puxar);
+        if (dragMainY !== 0) setDragMainY(0);
+        return;
+      }
+
+      if (pullRefreshYRef.current !== 0) {
+        pullRefreshYRef.current = 0;
+        setPullRefreshY(0);
+      }
+
       if (Math.abs(window.scrollY - inicio.scrollY) >= 2) {
         if (dragMainY !== 0) setDragMainY(0);
         return;
@@ -820,10 +910,13 @@ export default function CadastroPage() {
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     const inicio = touchSwipeRef.current;
+    const pullAtual = pullRefreshYRef.current;
     touchSwipeRef.current = null;
+    pullRefreshYRef.current = 0;
     setDragMainY(0);
     setDragSubLoteX(0);
     setDragSubConfigX(0);
+    setPullRefreshY(0);
 
     if (!inicio || inicio.ignorar || ehCliente || loteModal || popupImpressaoAberto || e.changedTouches.length !== 1) {
       return;
@@ -832,6 +925,21 @@ export default function CadastroPage() {
     const toque = e.changedTouches[0];
     const deltaX = toque.clientX - inicio.x;
     const deltaY = toque.clientY - inicio.y;
+
+    if (
+      abaAtiva === 'novo' &&
+      subAbaLote === 'historico' &&
+      !sidebarMobile &&
+      inicio.scrollY <= 4 &&
+      window.scrollY <= 4 &&
+      deltaY > 0 &&
+      Math.abs(deltaY) > Math.abs(deltaX) * 1.25 &&
+      (pullAtual >= 30 || deltaY >= 60) &&
+      !podeRolarVerticalmente(e.target as HTMLElement | null, deltaY, e.currentTarget)
+    ) {
+      void atualizarHistoricoPorPuxar();
+      return;
+    }
     const duracao = Date.now() - inicio.time;
 
     if (duracao > 650) {
@@ -919,9 +1027,11 @@ export default function CadastroPage() {
 
   const handleTouchCancel = () => {
     touchSwipeRef.current = null;
+    pullRefreshYRef.current = 0;
     setDragMainY(0);
     setDragSubLoteX(0);
     setDragSubConfigX(0);
+    setPullRefreshY(0);
   };
 
   const handleSalvarConfig = async (e: React.FormEvent) => {
@@ -1125,7 +1235,7 @@ export default function CadastroPage() {
       setLoteCriado(novo);
       setOrigemImpressao('cadastro');
       setPopupImpressaoAberto(true);
-      await carregarDadosHistorico();
+      await carregarDadosHistorico({ silencioso: true });
       setItem('');
       mostrarPopup({
         tipo: 'sucesso',
@@ -1879,11 +1989,45 @@ export default function CadastroPage() {
                   </div>
                 </div>
               ) : (
-                <div className="bg-[#FCFBFB] rounded-xl border border-[#E5DFDE] p-4 sm:p-6 no-print">
+                <div
+                  className="bg-[#FCFBFB] rounded-xl border border-[#E5DFDE] p-4 sm:p-6 no-print overscroll-y-contain"
+                  style={{
+                    transform:
+                      pullRefreshY > 0
+                        ? `translateY(${Math.min(28, Math.round(pullRefreshY * 0.4))}px)`
+                        : undefined,
+                    transition:
+                      pullRefreshY > 0
+                        ? 'none'
+                        : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                >
+                  {(pullRefreshY > 6 || atualizandoHistoricoPuxar) && (
+                    <div className="mb-3 flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-[#F4ECEC] border border-[#E3D3D2] text-xs font-medium text-[#505859]">
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-[#9E7372] ${
+                          atualizandoHistoricoPuxar ? 'animate-spin' : ''
+                        }`}
+                        style={
+                          !atualizandoHistoricoPuxar
+                            ? { transform: `rotate(${Math.min(240, Math.round(pullRefreshY * 4))}deg)` }
+                            : undefined
+                        }
+                      />
+                      <span>
+                        {atualizandoHistoricoPuxar
+                          ? 'Atualizando lotes...'
+                          : pullRefreshY >= 30
+                          ? 'Solte para atualizar os lotes'
+                          : 'Arraste para baixo para atualizar'}
+                      </span>
+                    </div>
+                  )}
+
                   <h2 className="text-base sm:text-lg font-bold text-[#3E4546] mb-3 sm:mb-4">
                     Histórico de Lotes Cadastrados
                   </h2>
-                  {carregandoHistorico ? (
+                  {carregandoHistorico && historico.length === 0 ? (
                     <div className="py-12 text-center text-[#7A8283] text-sm">Carregando histórico...</div>
                   ) : historico.length === 0 ? (
                     <div className="py-12 text-center text-[#7A8283] text-sm">Nenhum lote cadastrado ainda.</div>
