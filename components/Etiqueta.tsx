@@ -173,7 +173,7 @@ export default function Etiqueta({ lote, larguraMm = 60, alturaMm = 25 }: Etique
           LOTE: {codigoFormatado}
         </div>
         <div className="tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
-          PROC: {formatDataBR(lote.esterilizacao)}
+          DATA: {formatDataBR(lote.esterilizacao)}
         </div>
         <div className="tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
           VAL: {formatDataBR(lote.validade)}

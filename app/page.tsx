@@ -399,8 +399,8 @@ export default function CadastroPage() {
           try {
             localStorage.setItem('fbodonto_ultimo_usuario', sessao.usuarioLogin);
           } catch {}
-        } else if (!sessao.autenticado && sessao.adminConfigured) {
-          setPopupClienteAberto(true);
+        } else {
+          setPopupClienteAberto(false);
         }
 
         if (sessao.autenticado) {
