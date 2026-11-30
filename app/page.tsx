@@ -53,9 +53,7 @@ import {
   Pencil,
   Trash2,
   Shield,
-  ExternalLink,
   Check,
-  ArrowLeft,
   RefreshCw,
 } from 'lucide-react';
 
@@ -133,8 +131,6 @@ export default function CadastroPage() {
   const [usuarioLoginAtual, setUsuarioLoginAtual] = useState<string>('');
   const [cargoUsuario, setCargoUsuario] = useState<CargoUsuario>('usuario');
   const [carregandoAuth, setCarregandoAuth] = useState<boolean>(true);
-  const [popupClienteAberto, setPopupClienteAberto] = useState<boolean>(false);
-  const [modoClienteVisitante, setModoClienteVisitante] = useState<boolean>(false);
 
   const [usuario, setUsuario] = useState(() => {
     if (typeof window === 'undefined') return '';
@@ -320,8 +316,6 @@ export default function CadastroPage() {
       setCargoUsuario((prev) => (prev === cargoAtual ? prev : cargoAtual));
 
       if (ok && usuarioLogin) {
-        setModoClienteVisitante(false);
-        setPopupClienteAberto(false);
         try {
           localStorage.setItem('fbodonto_ultimo_usuario', usuarioLogin);
         } catch {}
@@ -332,7 +326,6 @@ export default function CadastroPage() {
         setPopupImpressaoAberto(false);
         setLoteCriado(null);
         setSidebarMobile(false);
-        setPopupClienteAberto(false);
         setUsuariosLista([]);
         mostrarPopup({
           tipo: 'aviso',
@@ -394,13 +387,9 @@ export default function CadastroPage() {
         setCargoUsuario(cargoAtual);
 
         if (sessao.autenticado && sessao.usuarioLogin) {
-          setPopupClienteAberto(false);
-          setModoClienteVisitante(false);
           try {
             localStorage.setItem('fbodonto_ultimo_usuario', sessao.usuarioLogin);
           } catch {}
-        } else {
-          setPopupClienteAberto(false);
         }
 
         if (sessao.autenticado) {
@@ -462,17 +451,6 @@ export default function CadastroPage() {
       clearInterval(intervalId);
     };
   }, [sincronizarSessao]);
-
-  useEffect(() => {
-    if (!popupClienteAberto) return;
-    const aoPressionarEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setPopupClienteAberto(false);
-      }
-    };
-    window.addEventListener('keydown', aoPressionarEsc);
-    return () => window.removeEventListener('keydown', aoPressionarEsc);
-  }, [popupClienteAberto]);
 
   useEffect(() => {
     if (!popupImpressaoAberto) return;
@@ -597,8 +575,6 @@ export default function CadastroPage() {
       setUsuarioConectado(res.usuario);
       setUsuarioLoginAtual(res.usuarioLogin);
       setCargoUsuario(res.role);
-      setPopupClienteAberto(false);
-      setModoClienteVisitante(false);
       setSetupSenha('');
       carregarDadosHistorico();
       carregarUsuarios();
@@ -620,8 +596,6 @@ export default function CadastroPage() {
       setUsuarioConectado(res.usuario);
       setUsuarioLoginAtual(res.usuarioLogin);
       setCargoUsuario(res.role);
-      setPopupClienteAberto(false);
-      setModoClienteVisitante(false);
       setSenha('');
       if (res.role !== 'cliente') {
         carregarDadosHistorico();
@@ -663,9 +637,7 @@ export default function CadastroPage() {
     setUsuariosLista([]);
     setSenha('');
     setSidebarMobile(false);
-    setPopupClienteAberto(false);
     setPopupImpressaoAberto(false);
-    setModoClienteVisitante(false);
   };
 
   const handleToggleMenu = () => {
@@ -1281,53 +1253,6 @@ export default function CadastroPage() {
           </div>
         </motion.div>
       ) : !autenticado ? (
-        modoClienteVisitante ? (
-          <motion.div
-            key="tela-cliente-visitante"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="min-h-[100dvh] bg-[#F6F4F3] text-[#505859] flex flex-col overflow-x-clip"
-          >
-            <header className="bg-[#FCFBFB] border-b border-[#E5DFDE] sticky top-0 z-30 no-print">
-              <div className="px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="inline-flex items-center justify-center w-10 h-10 shrink-0">
-                    <Image
-                      src="/logo.png"
-                      alt="Logo FB Odonto"
-                      width={40}
-                      height={40}
-                      priority
-                      referrerPolicy="no-referrer"
-                      className="w-10 h-10 object-contain"
-                    />
-                  </span>
-                  <h1 className="font-bold text-[#3E4546] leading-tight truncate whitespace-nowrap">
-                    {config.nomeConsultorio}
-                  </h1>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setModoClienteVisitante(false)}
-                  className="px-3 py-1.5 bg-[#F4EFEF] hover:bg-[#EAE1E0] text-[#505859] border border-[#E5DFDE] text-xs font-semibold rounded-lg transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 text-[#9E7372]" />
-                  <span>Entrar no Sistema</span>
-                </button>
-              </div>
-            </header>
-
-            <main className="flex-1 min-w-0 max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-8 w-full">
-              <LeitorQrCode
-                nomeConsultorio={config.nomeConsultorio}
-                permitirReimpressao={false}
-              />
-            </main>
-          </motion.div>
-        ) : (
           <motion.main
             key="tela-login"
             initial={{ opacity: 0, y: 12, scale: 0.985 }}
@@ -1392,141 +1317,46 @@ export default function CadastroPage() {
                   </button>
                 </form>
               ) : (
-                <div className="space-y-4">
-                  <form onSubmit={handleLogin} className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#505859] mb-1.5">Usuário</label>
-                      <input
-                        type="text"
-                        name="username"
-                        autoComplete="username"
-                        value={usuario}
-                        onChange={(e) => setUsuario(e.target.value)}
-                        required
-                        className="w-full px-4 py-2.5 bg-white border border-[#DCD4D3] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#CDA9A8]/60 focus:border-[#B58988] text-[#3E4546]"
-                        placeholder="Ex: admin"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-[#505859] mb-1.5">Senha</label>
-                      <input
-                        type="password"
-                        name="password"
-                        autoComplete="current-password"
-                        value={senha}
-                        onChange={(e) => setSenha(e.target.value)}
-                        required
-                        className="w-full px-4 py-2.5 bg-white border border-[#DCD4D3] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#CDA9A8]/60 focus:border-[#B58988] text-[#3E4546]"
-                        placeholder="••••••••"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="w-full py-3 bg-[#505859] hover:bg-[#3E4546] text-white font-semibold rounded-lg transition flex items-center justify-center space-x-2 cursor-pointer"
-                    >
-                      <LogIn className="w-5 h-5 text-[#CDA9A8]" />
-                      <span>Entrar no Sistema</span>
-                    </button>
-                  </form>
-
-                  <div className="pt-2 border-t border-[#EDE7E6]">
-                    <button
-                      type="button"
-                      onClick={() => setPopupClienteAberto(true)}
-                      className="w-full py-2.5 px-4 bg-[#F4EFEF] hover:bg-[#EAE1E0] text-[#505859] border border-[#E5DFDE] text-xs font-semibold rounded-lg transition flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <ScanLine className="w-4 h-4 text-[#9E7372]" />
-                      <span>Sou cliente</span>
-                    </button>
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#505859] mb-1.5">Usuário</label>
+                    <input
+                      type="text"
+                      name="username"
+                      autoComplete="username"
+                      value={usuario}
+                      onChange={(e) => setUsuario(e.target.value)}
+                      required
+                      className="w-full px-4 py-2.5 bg-white border border-[#DCD4D3] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#CDA9A8]/60 focus:border-[#B58988] text-[#3E4546]"
+                      placeholder="Ex: admin"
+                    />
                   </div>
-                </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#505859] mb-1.5">Senha</label>
+                    <input
+                      type="password"
+                      name="password"
+                      autoComplete="current-password"
+                      value={senha}
+                      onChange={(e) => setSenha(e.target.value)}
+                      required
+                      className="w-full px-4 py-2.5 bg-white border border-[#DCD4D3] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#CDA9A8]/60 focus:border-[#B58988] text-[#3E4546]"
+                      placeholder="••••••••"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-3 bg-[#505859] hover:bg-[#3E4546] text-white font-semibold rounded-lg transition flex items-center justify-center space-x-2 cursor-pointer"
+                  >
+                    <LogIn className="w-5 h-5 text-[#CDA9A8]" />
+                    <span>Entrar no Sistema</span>
+                  </button>
+                </form>
               )}
             </div>
-
-            <AnimatePresence>
-              {popupClienteAberto && adminConfigured && (
-                <motion.div
-                  key="popup-sou-cliente"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.22 }}
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="titulo-sou-cliente"
-                  onClick={() => setPopupClienteAberto(false)}
-                  className="fixed inset-0 z-50 bg-[#3E4546]/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-                >
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.95, y: 8 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95, y: 8 }}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    onClick={(e) => e.stopPropagation()}
-                    className="bg-[#FCFBFB] rounded-2xl border border-[#E5DFDE] shadow-xl max-w-sm w-full p-6 text-center space-y-5 relative"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setPopupClienteAberto(false)}
-                      aria-label="Fechar popup e ir para o login"
-                      className="absolute top-3.5 right-3.5 p-1.5 text-[#7A8283] hover:text-[#3E4546] hover:bg-[#F4EFEF] rounded-lg transition cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-
-                    <div className="space-y-2 pt-1">
-                      <div className="flex justify-center">
-                        <Image
-                          src="/logo.png"
-                          alt="Logo FB Odonto"
-                          width={72}
-                          height={72}
-                          referrerPolicy="no-referrer"
-                          className="w-[72px] h-[72px] object-contain"
-                        />
-                      </div>
-                      <h2
-                        id="titulo-sou-cliente"
-                        className="text-xl font-bold text-[#3E4546] tracking-tight"
-                      >
-                        Sou cliente
-                      </h2>
-                      <p className="text-xs text-[#7A8283]">
-                        Consulte sua etiqueta de esterilização ou conheça nosso consultório.
-                      </p>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPopupClienteAberto(false);
-                          setModoClienteVisitante(true);
-                        }}
-                        className="w-full py-3 px-4 bg-[#505859] hover:bg-[#3E4546] text-white text-sm font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <ScanLine className="w-4 h-4 text-[#CDA9A8]" />
-                        <span>Ler Qr Code</span>
-                      </button>
-
-                      <a
-                        href="https://linktr.ee/drafabianabezerra"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full py-3 px-4 bg-[#F4EFEF] hover:bg-[#EAE1E0] text-[#505859] border border-[#E5DFDE] text-sm font-semibold rounded-xl transition flex items-center justify-center gap-2"
-                      >
-                        <ExternalLink className="w-4 h-4 text-[#9E7372]" />
-                        <span>Conhecer consultório</span>
-                      </a>
-                    </div>
-                  </motion.div>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </motion.main>
-        )
       ) : ehCliente ? (
         <motion.div
           key="tela-cliente-autenticado"
