@@ -92,6 +92,100 @@ export function buildLink(codigo: string): string {
   return `${base}/${codigo}`;
 }
 
+export function buildMultiLink(codigos: string[]): string {
+  const validos = codigos
+    .map((c) => c.replace(/\D/g, ''))
+    .filter((c) => /^\d{10}$/.test(c));
+  const base = getBaseUrl().replace(/\/$/, '');
+  if (validos.length === 0) {
+    return base;
+  }
+  if (validos.length === 1) {
+    return buildLink(validos[0]);
+  }
+  return `${base}/lotes?codigos=${validos.join(',')}`;
+}
+
+export type ResumoLoteAcumulado = {
+  codigo: string;
+  lote: Lote;
+  quantidade: number;
+  ordens: number[];
+};
+
+export function resumirLotesLidos(leituras: Lote[]): ResumoLoteAcumulado[] {
+  const mapa = new Map<string, ResumoLoteAcumulado>();
+  leituras.forEach((lote, idx) => {
+    const ordem = idx + 1;
+    const existente = mapa.get(lote.codigo);
+    if (existente) {
+      existente.quantidade += 1;
+      existente.ordens.push(ordem);
+    } else {
+      mapa.set(lote.codigo, {
+        codigo: lote.codigo,
+        lote,
+        quantidade: 1,
+        ordens: [ordem],
+      });
+    }
+  });
+  return Array.from(mapa.values());
+}
+
+export function proximoCodigoAdicionalTurno(prefixo: string, codigosExistentes: string[]): string | null {
+  const usados = new Set<number>();
+  for (const cod of codigosExistentes) {
+    if (!cod.startsWith(prefixo)) continue;
+    const seq = parseInt(cod.slice(8), 10);
+    if (!isNaN(seq)) {
+      usados.add(seq);
+    }
+  }
+  for (let seq = 3; seq <= 99; seq++) {
+    if (!usados.has(seq)) {
+      return `${prefixo}${String(seq).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+export function preverCodigoTurno(
+  prefixo: string,
+  lotesDoDia: Lote[],
+  novoItem: string,
+  novoResponsavel: string,
+  turno: TurnoLote = 'auto',
+  horaCorteTarde = 12
+): { codigo: string; turnoEfetivo: 'manha' | 'tarde'; ehAdicional: boolean } {
+  const base = codigoPorTurno(prefixo, turno, horaCorteTarde);
+  const existente = lotesDoDia.find((l) => l.codigo === base.codigo);
+  if (!existente) {
+    return { ...base, ehAdicional: false };
+  }
+
+  const itemNovoLimpo = novoItem.trim();
+  const itemExistenteLimpo = (existente.item || '').trim();
+  const respNovoLimpo = novoResponsavel.trim();
+  const respExistenteLimpo = (existente.responsavel || '').trim();
+
+  const temMudancaNome = itemNovoLimpo.length > 0 && itemNovoLimpo !== itemExistenteLimpo;
+  const temNovoResponsavel =
+    respNovoLimpo.length > 0 && respNovoLimpo.toLowerCase() !== respExistenteLimpo.toLowerCase();
+
+  if (temMudancaNome || temNovoResponsavel) {
+    const adicional = proximoCodigoAdicionalTurno(
+      prefixo,
+      lotesDoDia.map((l) => l.codigo)
+    );
+    if (adicional) {
+      return { codigo: adicional, turnoEfetivo: base.turnoEfetivo, ehAdicional: true };
+    }
+  }
+
+  return { ...base, ehAdicional: false };
+}
+
 export function formatDataBR(iso: string): string {
   if (!iso || iso.length < 10) return iso;
   const [ano, mes, dia] = iso.split('-');

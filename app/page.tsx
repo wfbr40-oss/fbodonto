@@ -11,7 +11,7 @@ import {
   formatDataBR,
   prefixoDia,
   proximoCodigo,
-  codigoPorTurno,
+  preverCodigoTurno,
 } from '@/lib/lote';
 import {
   CargoUsuario,
@@ -243,9 +243,17 @@ export default function CadastroPage() {
   const pref = prefixoDia(esterilizacao);
   const lotesDoDia = historico.filter((l) => l.codigo.startsWith(pref));
   const ultimo = lotesDoDia.length > 0 ? lotesDoDia[0].codigo : null;
+  const responsavelPrevisto = responsavel.trim() || usuarioConectado || 'Equipe';
   const turnoCalculado =
     config.regraNumeracao === 'turno_manha_tarde'
-      ? codigoPorTurno(pref, turnoSelecionado, config.horaCorteTarde)
+      ? preverCodigoTurno(
+          pref,
+          lotesDoDia,
+          item,
+          responsavelPrevisto,
+          turnoSelecionado,
+          config.horaCorteTarde
+        )
       : null;
   const proximoCodPrevisto = turnoCalculado
     ? turnoCalculado.codigo

@@ -1,5 +1,12 @@
 import { supabase, isSupabaseConfigured } from './supabase';
-import { Lote, TurnoLote, codigoPorTurno, prefixoDia, proximoCodigo } from './lote';
+import {
+  Lote,
+  TurnoLote,
+  codigoPorTurno,
+  prefixoDia,
+  proximoCodigo,
+  proximoCodigoAdicionalTurno,
+} from './lote';
 import { Config, CONFIG_PADRAO, RegraNumeracao, carregarConfig, salvarConfig } from './config';
 
 const MOCK_LOTES_KEY = 'fb_odonto_mock_lotes_v1';
@@ -218,6 +225,44 @@ export async function getLote(codigo: string): Promise<Lote | null> {
   return foundLocal || null;
 }
 
+export async function getLotesPorCodigos(codigos: string[]): Promise<Record<string, Lote>> {
+  const unicos = Array.from(
+    new Set(
+      codigos
+        .map((c) => c.replace(/\D/g, ''))
+        .filter((c) => /^\d{10}$/.test(c))
+    )
+  );
+  const mapa: Record<string, Lote> = {};
+  if (unicos.length === 0) return mapa;
+
+  const lotesLocal = getMockLotes();
+  for (const l of lotesLocal) {
+    if (unicos.includes(l.codigo)) {
+      mapa[l.codigo] = l;
+    }
+  }
+
+  if (isSupabaseConfigured) {
+    try {
+      const { data, error } = await supabase
+        .from('lotes')
+        .select('*')
+        .in('codigo', unicos);
+
+      if (!error && Array.isArray(data)) {
+        for (const row of data as Lote[]) {
+          mapa[row.codigo] = row;
+        }
+      }
+    } catch (e) {
+      console.warn('Erro ao buscar múltiplos lotes no Supabase:', e);
+    }
+  }
+
+  return mapa;
+}
+
 export type CriarLoteOpcoes = {
   regraNumeracao?: RegraNumeracao;
   turno?: TurnoLote;
@@ -233,15 +278,103 @@ export async function criarLote(
   const horaCorte = opcoes.horaCorteTarde ?? 12;
 
   if (regra === 'turno_manha_tarde') {
-    const { codigo } = codigoPorTurno(prefixo, opcoes.turno || 'auto', horaCorte);
+    const { codigo: codigoTurno } = codigoPorTurno(prefixo, opcoes.turno || 'auto', horaCorte);
+
+    const lotesLocais = getMockLotes();
+    const mapaDia = new Map<string, Lote>();
+    for (const l of lotesLocais) {
+      if (l.codigo.startsWith(prefixo)) {
+        mapaDia.set(l.codigo, l);
+      }
+    }
+
+    if (isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase
+          .from('lotes')
+          .select('*')
+          .ilike('codigo', `${prefixo}%`);
+
+        if (!error && Array.isArray(data)) {
+          for (const row of data as Lote[]) {
+            mapaDia.set(row.codigo, row);
+          }
+        }
+      } catch {
+        // fallback para dados locais em memória/localStorage
+      }
+    }
+
+    const existenteTurno = mapaDia.get(codigoTurno);
+    const itemNovoLimpo = d.item.trim();
+    const itemExistenteLimpo = (existenteTurno?.item || '').trim();
+    const respNovoLimpo = d.responsavel.trim();
+    const respExistenteLimpo = (existenteTurno?.responsavel || '').trim();
+
+    const temMudancaNome =
+      Boolean(existenteTurno) && itemNovoLimpo.length > 0 && itemNovoLimpo !== itemExistenteLimpo;
+    const temNovoResponsavel =
+      Boolean(existenteTurno) &&
+      respNovoLimpo.length > 0 &&
+      respNovoLimpo.toLowerCase() !== respExistenteLimpo.toLowerCase();
+
+    if (existenteTurno && (temMudancaNome || temNovoResponsavel)) {
+      let tentativasTurno = 0;
+      const maxTentativasTurno = 5;
+      const codigosUsados = new Set<string>(Array.from(mapaDia.keys()));
+
+      while (tentativasTurno < maxTentativasTurno) {
+        const codigoAdicional = proximoCodigoAdicionalTurno(prefixo, Array.from(codigosUsados));
+        if (!codigoAdicional) {
+          throw new Error('Limite diário de lotes adicionais atingido para esta data.');
+        }
+
+        const novoLoteAdicional: Lote = {
+          ...d,
+          codigo: codigoAdicional,
+          criado_em: new Date().toISOString(),
+        };
+
+        if (isSupabaseConfigured) {
+          const { error } = await supabase.from('lotes').insert([novoLoteAdicional]);
+
+          if (!error) {
+            const listaAtualizada = lotesLocais.filter((l) => l.codigo !== codigoAdicional);
+            listaAtualizada.unshift(novoLoteAdicional);
+            saveMockLotes(listaAtualizada);
+            return novoLoteAdicional;
+          }
+
+          if (error.code === '23505') {
+            codigosUsados.add(codigoAdicional);
+            tentativasTurno++;
+            continue;
+          }
+          if (error.code === '42501' || error.message.toLowerCase().includes('row-level security')) {
+            throw new Error(
+              'O Supabase bloqueou a gravação pela política RLS da tabela lotes. Execute o script atualizado em supabase/schema.sql no SQL Editor do Supabase.'
+            );
+          }
+          throw new Error(`Erro ao salvar no Supabase: ${error.message}.`);
+        } else {
+          const listaAtualizada = lotesLocais.filter((l) => l.codigo !== codigoAdicional);
+          listaAtualizada.unshift(novoLoteAdicional);
+          saveMockLotes(listaAtualizada);
+          return novoLoteAdicional;
+        }
+      }
+
+      throw new Error('Conflito ao gerar código adicional do lote. Tente novamente.');
+    }
+
     const novoLote: Lote = {
       ...d,
-      codigo,
+      codigo: codigoTurno,
       criado_em: new Date().toISOString(),
     };
 
-    const lotesLocais = getMockLotes().filter((l) => l.codigo !== codigo);
-    lotesLocais.unshift(novoLote);
+    const listaAtualizada = lotesLocais.filter((l) => l.codigo !== codigoTurno);
+    listaAtualizada.unshift(novoLote);
 
     if (isSupabaseConfigured) {
       const { error } = await supabase
@@ -249,7 +382,7 @@ export async function criarLote(
         .upsert([novoLote], { onConflict: 'codigo' });
 
       if (!error) {
-        saveMockLotes(lotesLocais);
+        saveMockLotes(listaAtualizada);
         return novoLote;
       }
 
@@ -260,7 +393,7 @@ export async function criarLote(
       }
       throw new Error(`Erro ao salvar no Supabase: ${error.message}.`);
     } else {
-      saveMockLotes(lotesLocais);
+      saveMockLotes(listaAtualizada);
       return novoLote;
     }
   }
